@@ -1,0 +1,10 @@
+{
+  "eval_metrics": {
+    "eval_loss": 0.8996925950050354,
+    "eval_runtime": 0.184,
+    "eval_samples_per_second": 10.868,
+    "eval_steps_per_second": 5.434,
+    "epoch": 100.0
+  },
+  "perplexity": 2.4588471330766217
+}

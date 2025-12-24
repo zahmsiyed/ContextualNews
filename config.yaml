@@ -1,0 +1,25 @@
+llm:
+  # provider can be "openai" or "llama"
+  provider: "llama"
+  openai_model: "gpt-4.1-mini"
+  # Path to local GGUF when using provider == "llama"
+  llama_model_path: "/Users/zedsiyed/Downloads/models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
+  output_dir: "output"
+  temperature: 0.3
+  max_tokens: 600
+
+interest:
+  # Change this to match your personal interest profile
+  description: >
+    Geopolitics, US politics, AI and Machine Learning
+
+rss_sources:
+  - "https://feeds.reuters.com/reuters/topNews"
+  - "https://www.theguardian.com/world/rss"
+  - "https://www.theguardian.com/uk/technology/rss"
+  - "https://rss.apnews.com/apf-topnews"
+
+retrieval:
+  num_articles: 15         # max articles to pull from feeds total
+  num_top_articles: 5     # how many to include in the final newsletter
+  num_wiki_passages: 3    # how many Wikipedia snippets per article

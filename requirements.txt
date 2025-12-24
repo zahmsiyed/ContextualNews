@@ -1,0 +1,16 @@
+feedparser
+PyYAML
+sentence-transformers
+torch
+openai
+wikipedia
+tqdm
+transformers
+datasets
+peft
+accelerate
+bitsandbytes
+safetensors
+textstat
+bert-score
+dotenv

@@ -1,0 +1,10 @@
+**Source:** The Guardian | **Date:** November 07, 2025
+
+The European Union is set to establish a Centre for Democratic Resilience aimed at countering disinformation campaigns from Russia and other authoritarian regimes. This initiative follows an increase in hybrid attacks, characterized by the spread of fake articles and manipulated narratives on social media platforms. The centre, envisioned by European Commission President Ursula von der Leyen as a cornerstone of her "democracy shield," seeks to unite expertise from EU member states and candidate countries to effectively combat foreign information interference.
+
+Historical Context:
+Historically, disinformation has been a tool of statecraft used by various regimes to undermine democratic institutions and manipulate public perception. The Cold War era, for instance, saw extensive propaganda efforts by both the Soviet Union and the United States, with each side seeking to sway public opinion through controlled narratives. In recent years, the rise of digital communication has transformed the landscape, enabling not only state actors but also non-state players to disseminate misinformation rapidly and broadly, prompting calls for organized responses to protect democratic integrity.
+
+The establishment of this centre highlights an urgent recognition of the ongoing threat posed by disinformation in the digital age. As authoritarian regimes continue to exploit online platforms to advance their agendas, the EU's proactive stance is a critical step toward safeguarding democracy and ensuring that citizens can access accurate information. This initiative not only addresses current challenges but also reflects a broader historical struggle against the manipulation of truth in the pursuit of power.
+
+**Read more:** [The Guardian](https://www.theguardian.com/world/2025/nov/07/eu-plans-centre-for-democratic-resilience-to-fight-online-disinformation)
