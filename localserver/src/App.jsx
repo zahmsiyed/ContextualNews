@@ -42,6 +42,7 @@ export default function App() {
   function choosePreset(preset) {
     setSelectedPresetId(preset.id);
     setInterest(preset.text);
+    generateBrief(preset.text);
   }
 
   function saveInterest() {
@@ -50,8 +51,14 @@ export default function App() {
     alert("Saved");
   }
 
-  async function generateBrief() {
-    const interestProfile = (interest || localStorage.getItem("interestProfile") || "").trim();
+  async function generateBrief(overrideInterest) {
+    const overrideText = typeof overrideInterest === "string" ? overrideInterest : "";
+    const interestProfile = (
+      overrideText ||
+      interest ||
+      localStorage.getItem("interestProfile") ||
+      ""
+    ).trim();
     if (!interestProfile) return;
 
     setIsGenerating(true);
@@ -122,7 +129,10 @@ export default function App() {
             ))}
 
             <button
-              onClick={() => setSelectedPresetId("custom")}
+              onClick={() => {
+                setSelectedPresetId("custom");
+                setInterest("");
+              }}
               style={{
                 padding: "8px 10px",
                 borderRadius: 999,
@@ -180,7 +190,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={generateBrief}
+            onClick={() => generateBrief()}
             disabled={!interest.trim() || isGenerating}
             style={{
               padding: "10px 16px",

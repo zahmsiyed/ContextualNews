@@ -14,6 +14,8 @@ from sentence_transformers import SentenceTransformer, util
 import torch
 import json
 import re
+import requests
+import certifi
 
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,7 @@ class NewsFetcher:
     def __init__(self, feed_urls: Sequence[str], max_total: int = 5):
         self.feed_urls = list(feed_urls)
         self.max_total = max_total
+        self.last_results: List[Dict[str, str]] = []
 
     def _parse_time(self, entry) -> datetime:
         # Try to parse RSS published time; fall back to "now".
@@ -53,10 +56,51 @@ class NewsFetcher:
 
     def fetch(self) -> List[Article]:
         articles: List[Article] = []
+        self.last_results = []
 
         for feed_url in self.feed_urls:
             logger.info(f"Fetching RSS feed: {feed_url}")
-            parsed = feedparser.parse(feed_url)
+            parsed = None
+            fetch_method = "requests"
+            error = ""
+            status = None
+
+            headers = {
+                "User-Agent": "ContextualNews/0.1 (+https://localhost)",
+                "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.8",
+            }
+
+            try:
+                resp = requests.get(
+                    feed_url,
+                    headers=headers,
+                    timeout=15,
+                    verify=certifi.where(),
+                )
+                status = resp.status_code
+                parsed = feedparser.parse(resp.content)
+            except requests.RequestException as exc:
+                error = str(exc)
+                fetch_method = "feedparser"
+                try:
+                    parsed = feedparser.parse(feed_url, request_headers=headers)
+                except Exception as exc2:
+                    error = f"{error}; fallback error={exc2}"
+                    parsed = feedparser.parse(b"")
+
+            status = status if status is not None else getattr(parsed, "status", None)
+            bozo = getattr(parsed, "bozo", False)
+            bozo_exc = getattr(parsed, "bozo_exception", None)
+            self.last_results.append(
+                {
+                    "url": feed_url,
+                    "method": fetch_method,
+                    "status": str(status) if status is not None else "unknown",
+                    "entries": str(len(getattr(parsed, "entries", []))),
+                    "bozo": str(bool(bozo)),
+                    "error": error or (str(bozo_exc) if bozo_exc else ""),
+                }
+            )
 
             for entry in parsed.entries:
                 if len(articles) >= self.max_total:

@@ -1,4 +1,6 @@
 feedparser
+requests
+certifi
 PyYAML
 sentence-transformers
 torch

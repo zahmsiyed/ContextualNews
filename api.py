@@ -1,16 +1,19 @@
-import os
-from typing import Any
+from typing import Any, Iterable
+import html
+import re
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from dotenv import load_dotenv
-from openai import RateLimitError
 
 import yaml
 
-from llm_client import LLMClient, LLMConfig
-from pipeline import NewsFetcher, InterestMatcher, Ranker, WikipediaRetriever, NewsletterGenerator
+from pipeline import NewsFetcher
+
+import logging
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 
 
 def load_config(path: str = "config.yaml") -> dict:
@@ -40,31 +43,90 @@ app.add_middleware(
 
 _STATE: dict[str, Any] = {}
 
+_SYNONYMS = {
+    "environment": ["climate", "emissions", "pollution", "biodiversity", "conservation", "sustainability"],
+    "climate": ["warming", "emissions", "carbon", "co2", "greenhouse"],
+    "sports": ["sport", "game", "league", "tournament", "match", "championship", "season", "team"],
+    "soccer": ["football", "fifa", "uefa", "premier", "la liga", "champions league"],
+    "basketball": ["nba", "wnba", "ncaa", "playoffs"],
+    "baseball": ["mlb", "world series"],
+    "tennis": ["atp", "wta", "grand slam", "wimbledon", "us open", "french open", "australian open"],
+}
 
-def _init_llm(cfg: dict) -> tuple[LLMClient, str]:
-    load_dotenv()
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-    provider = cfg["llm"].get("provider", "openai").lower()
-    model_name = cfg["llm"].get("openai_model") or cfg["llm"].get("model")
+def _stem_basic(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("es") and len(word) > 4:
+        return word[:-2]
+    if word.endswith("s") and len(word) > 3:
+        return word[:-1]
+    if word.endswith("ing") and len(word) > 5:
+        return word[:-3]
+    if word.endswith("ed") and len(word) > 4:
+        return word[:-2]
+    return word
 
-    llm_cfg = LLMConfig(
-        provider=provider,
-        model=model_name,
-        model_path=cfg["llm"].get("llama_model_path"),
-        temperature=cfg["llm"].get("temperature", 0.3),
-        max_tokens=cfg["llm"].get("max_tokens", 600),
-    )
-    return LLMClient(llm_cfg), provider
+
+def _extract_keywords(text: str) -> list[str]:
+    words = re.split(r"[^a-zA-Z0-9]+", text.lower())
+    keywords = [w for w in words if len(w) >= 3]
+    expanded: list[str] = []
+    for w in keywords:
+        expanded.append(w)
+        expanded.append(_stem_basic(w))
+        for syn in _SYNONYMS.get(w, []):
+            expanded.append(syn)
+    return sorted({k for k in expanded if k and len(k) >= 3})
+
+
+def _strip_html(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = html.unescape(text)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def _score_articles_by_interest(articles: Iterable, interest_profile: str):
+    keywords = _extract_keywords(interest_profile)
+    if not keywords:
+        return []
+
+    matches = []
+    for article in articles:
+        haystack = f"{article.title} {article.summary}".lower()
+        score = sum(1 for k in keywords if k in haystack)
+        if score:
+            matches.append((article, score))
+    matches.sort(key=lambda item: item[1], reverse=True)
+    return [article for article, _ in matches]
+
+
+def _render_rss_markdown(articles: list) -> str:
+    lines = ["# Latest RSS Digest", ""]
+    for idx, article in enumerate(articles, start=1):
+        summary = _strip_html(article.summary)
+        summary = summary[:400] + ("…" if len(summary) > 400 else "")
+        lines.extend(
+            [
+                f"## {idx}. {article.title}",
+                f"*Source:* {article.source}",
+                f"*Published:* {article.published.isoformat()}",
+                f"*Link:* {article.url}",
+                "",
+                summary or "_No summary available._",
+                "",
+            ]
+        )
+    return "\n".join(lines).strip()
 
 
 @app.on_event("startup")
 def startup():
     cfg = load_config()
-    llm_client, provider = _init_llm(cfg)
     _STATE["cfg"] = cfg
-    _STATE["llm_client"] = llm_client
-    _STATE["provider"] = provider
 
 
 @app.get("/health")
@@ -75,25 +137,40 @@ def health():
 @app.post("/generate", response_model=GenerateResponse)
 def generate(req: GenerateRequest):
     cfg = _STATE["cfg"]
-    llm_client = _STATE["llm_client"]
-    provider = _STATE["provider"]
+    logger.info("Generate requested: interest_profile=%r", req.interest_profile)
 
     fetcher = NewsFetcher(cfg["rss_sources"], max_total=cfg["retrieval"].get("num_articles", 5))
     articles = fetcher.fetch()
     if not articles:
-        return {"markdown": "No articles fetched; check RSS URLs."}
+        logger.warning("No RSS articles fetched.")
+        lines = [
+            "No articles fetched. RSS fetch details:",
+            "",
+        ]
+        for info in fetcher.last_results:
+            detail = (
+                f"- {info.get('url')} (method={info.get('method')}, "
+                f"status={info.get('status')}, entries={info.get('entries')}, bozo={info.get('bozo')})"
+            )
+            if info.get("error"):
+                detail += f" error={info.get('error')}"
+            lines.append(detail)
+        return {"markdown": "\n".join(lines)}
 
-    scored = InterestMatcher(req.interest_profile).score(articles)
-    ranked = Ranker().rank(scored)
-    top_articles = [a for (a, _) in ranked[: req.num_top_articles]]
+    matched = _score_articles_by_interest(articles, req.interest_profile)
+    if not matched:
+        logger.info("No articles matched interest profile.")
+        top_articles = articles[: req.num_top_articles]
+        markdown = _render_rss_markdown(top_articles)
+        return {
+            "markdown": (
+                "No matches found for that topic. Showing the latest articles instead.\n\n"
+                + markdown
+            )
+        }
 
-    retriever = WikipediaRetriever(num_passages=req.num_wiki_passages, llm_client=llm_client)
-    wiki_contexts = {a.id: retriever.get_context(a) for a in top_articles}
+    top_articles = matched[: req.num_top_articles]
+    logger.info("Rendering %d article(s).", len(top_articles))
+    markdown = _render_rss_markdown(top_articles)
 
-    generator = NewsletterGenerator(llm_client)
-    try:
-        md = generator.generate_newsletter(top_articles, wiki_contexts)
-    except RateLimitError as e:
-        md = f"OpenAI rate limit hit: {e}"
-
-    return {"markdown": md}
+    return {"markdown": markdown}
