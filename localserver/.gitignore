@@ -22,3 +22,22 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+#huge model files
+models/*.gguf
+models/*.bin
+models/*.pth
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Local models
+models/
+.env
+
+# Node
+node_modules/

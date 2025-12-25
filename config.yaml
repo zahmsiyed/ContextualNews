@@ -3,7 +3,7 @@ llm:
   provider: "llama"
   openai_model: "gpt-4.1-mini"
   # Path to local GGUF when using provider == "llama"
-  llama_model_path: "/Users/zedsiyed/Downloads/models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
+  llama_model_path: "models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
   output_dir: "output"
   temperature: 0.3
   max_tokens: 600
