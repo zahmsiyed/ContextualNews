@@ -267,7 +267,8 @@ class WikipediaRetriever:
         a deterministic keyword-based query from the article text.
         """
         title = self._sanitize_text(article.title)
-        summary = self._sanitize_text(article.summary or "")
+        summary = self._sanitize_text(article.summary or "") 
+        # TODO: I think we are repeating work here, we should use LLM to summarize article and generate queries in the same step. the summary will be used later on in the final newsletter, and the queries will be used immediately 
 
         def fallback_query() -> str:
             # Prefer a clean title if available.
