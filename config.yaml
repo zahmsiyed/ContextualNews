@@ -1,12 +1,17 @@
 llm:
   # provider can be "openai" or "llama"
-  provider: "llama"
-  openai_model: "gpt-4.1-mini"
-  # Path to local GGUF when using provider == "llama"
-  llama_model_path: "models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
+  provider: "openai"
+  openai_model: "gpt-4o-mini"
   output_dir: "output"
   temperature: 0.3
   max_tokens: 600
+
+llm_wiki:
+  # Use local llama for Wikipedia query generation
+  provider: "llama"
+  llama_model_path: "models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
+  temperature: 0.2
+  max_tokens: 200
 
 interest:
   # Change this to match your personal interest profile

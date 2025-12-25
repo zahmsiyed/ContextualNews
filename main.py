@@ -20,36 +20,38 @@ def load_config(path = "config.yaml"):
     with open(path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
+def build_llm_config(section: dict, default_provider: str = "openai") -> LLMConfig:
+    provider = section.get("provider", default_provider).lower()
+    model_name = (
+        section.get("openai_model")
+        or section.get("model")
+        or section.get("llama_model_path")
+        or ""
+    )
+    return LLMConfig(
+        provider=provider,
+        model=model_name,
+        model_path=section.get("llama_model_path"),
+        temperature=section.get("temperature", 0.3),
+        max_tokens=section.get("max_tokens", 600),
+    )
+
 
 def main():
     cfg = load_config()
 
     load_dotenv()
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    provider = cfg["llm"].get("provider", "openai").lower()
-    if provider == "openai":
-        if "OPENAI_API_KEY" not in os.environ:
-            raise RuntimeError("OPENAI_API_KEY not set. Add it to your environment or .env file.")
-        model_name = cfg["llm"].get("openai_model") or cfg["llm"].get("model")
-        if not model_name:
-            raise KeyError("No OpenAI model configured. Set llm.openai_model in config.yaml.")
-    elif provider == "llama":
-        model_name = cfg["llm"].get("llama_model_path") or cfg["llm"].get("model")
-        if not model_name:
-            raise KeyError("No llama.cpp model configured. Set llm.llama_model_path in config.yaml.")
-    else:
-        raise ValueError(f"Unsupported provider: {provider}. Use 'openai' or 'llama'.")
+    newsletter_cfg = build_llm_config(cfg.get("llm", {}))
+    wiki_cfg = build_llm_config(cfg.get("llm_wiki", cfg.get("llm", {})))
+
+    if newsletter_cfg.provider == "openai" and "OPENAI_API_KEY" not in os.environ:
+        raise RuntimeError("OPENAI_API_KEY not set. Add it to your environment or .env file.")
 
     out_dir = Path(cfg["llm"].get("output_dir", "output"))
 
-    llm_cfg = LLMConfig(
-        provider=provider,
-        model=model_name,
-        model_path=cfg["llm"].get("llama_model_path"),
-        temperature=cfg["llm"].get("temperature", 0.3),
-        max_tokens=cfg["llm"].get("max_tokens", 600),
-    )
-    llm_client = LLMClient(llm_cfg)
+    newsletter_client = LLMClient(newsletter_cfg)
+    wiki_client = LLMClient(wiki_cfg)
 
     # 1. Fetch news
     fetcher = NewsFetcher(
@@ -77,13 +79,13 @@ def main():
     # 4. Wikipedia retrieval
     retriever = WikipediaRetriever(
         num_passages=cfg["retrieval"].get("num_wiki_passages", 3),
-        llm_client=llm_client,
+        llm_client=wiki_client,
     )
     wiki_contexts = {a.id: retriever.get_context(a) for a in top_articles}
 
     # 5. Newsletter generation
-    generator = NewsletterGenerator(llm_client)
-    if provider == "openai":
+    generator = NewsletterGenerator(newsletter_client)
+    if newsletter_cfg.provider == "openai":
         try:
             newsletter_md = generator.generate_newsletter(top_articles, wiki_contexts)
         except RateLimitError as e:

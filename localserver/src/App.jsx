@@ -42,7 +42,6 @@ export default function App() {
   function choosePreset(preset) {
     setSelectedPresetId(preset.id);
     setInterest(preset.text);
-    generateBrief(preset.text);
   }
 
   function saveInterest() {

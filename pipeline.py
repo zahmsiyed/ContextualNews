@@ -306,13 +306,13 @@ class WikipediaRetriever:
     def _build_query_from_article(self, article: Article) -> str:
         """Generate a concise, focused Wikipedia query.
 
-        If an LLM client was provided, ask it for a small JSON object of short
-        search queries and select the first valid one. Otherwise, fall back to
-        a deterministic keyword-based query from the article text.
+        If an LLM client was provided, ask it for a small JSON object that
+        includes a short article summary and search queries. The summary is
+        reused later in the newsletter; the queries are used immediately.
+        Otherwise, fall back to a deterministic keyword-based query.
         """
         title = self._sanitize_text(article.title)
-        summary = self._sanitize_text(article.summary or "") 
-        # TODO: I think we are repeating work here, we should use LLM to summarize article and generate queries in the same step. the summary will be used later on in the final newsletter, and the queries will be used immediately 
+        summary = self._sanitize_text(article.summary or "")
 
         def fallback_query() -> str:
             # Prefer a clean title if available.
@@ -328,11 +328,13 @@ class WikipediaRetriever:
         if self.llm is None:
             return fallback_query()
 
+        llm_summary_input = self._sanitize_summary_text(article.summary or "")
         prompt = (
-            "Given the following news article title and short summary, return a JSON object "
-            "of the form {\"queries\": [\"...\"]} where each query is 1–6 words, contains "
-            "no punctuation, and is suitable as a Wikipedia search query.\n\n"
-            f"Title: {title}\n\nSummary: {summary or 'None'}\n\n"
+            "Given the following news article title and body, return a JSON object "
+            "of the form {\"summary\": \"...\", \"queries\": [\"...\"]}.\n"
+            "Summary: 2–3 sentences, no bullets, no Markdown.\n"
+            "Queries: each is 1–6 words, no punctuation, suitable for Wikipedia search.\n\n"
+            f"Title: {title}\n\nBody: {llm_summary_input or 'None'}\n\n"
             "Respond with JSON only, no extra text.\n"
         )
 
@@ -341,10 +343,17 @@ class WikipediaRetriever:
                 prompt,
                 system_prompt=(
                     "You are a helper that outputs ONLY valid JSON of the form "
-                    "{\"queries\": [\"...\"]}, with short Wikipedia search queries."
+                    "{\"summary\": \"...\", \"queries\": [\"...\"]}."
                 ),
             )
             obj = json.loads(resp)
+            llm_summary = obj.get("summary", "")
+            if isinstance(llm_summary, str):
+                llm_summary = self._sanitize_summary_text(llm_summary)
+                if llm_summary:
+                    article.summary = llm_summary
+                    summary = self._sanitize_text(article.summary)
+
             queries = obj.get("queries", [])
             if not isinstance(queries, list):
                 raise ValueError("queries is not a list")
@@ -383,6 +392,16 @@ class WikipediaRetriever:
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         # truncate overly long strings to avoid Wikipedia search limits
         return cleaned[: self._max_query_len]
+
+    def _sanitize_summary_text(self, text: str) -> str:
+        """Clean summary text without aggressive truncation."""
+        if not text:
+            return ""
+        cleaned = html.unescape(text)
+        cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+        cleaned = re.sub(r"http\S+", " ", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        return cleaned[: 1200]
 
     def _extract_key_terms(self, text: str, top_k: int = 5) -> List[str]:
         # simple RAKE-like extractor: split on stopwords/punctuation, score by frequency
