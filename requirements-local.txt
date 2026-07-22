@@ -1,0 +1,4 @@
+# Optional llama.cpp provider used when config.yaml selects provider: llama.
+-r requirements.txt
+
+llama-cpp-python

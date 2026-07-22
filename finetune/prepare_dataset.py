@@ -7,13 +7,15 @@ input/output pairs suitable for supervised fine-tuning (SFT).
 Each example produced has the structure:
   { "input": "<prompt text>", "output": "<desired model response>" }
 
-The prompt template used here mirrors the production prompt given to the
-assistant when generating newsletter items (title, source, published, body,
-and background snippets). The output is the exact LLM-produced Markdown
-sections (Article Summary + Augmented Historical Context).
+The script reconstructs a simplified prompt from the title, an optional RSS
+body, and a generic background instruction. The output is the exact
+LLM-produced Markdown sections (Article Summary + Augmented Historical
+Context).
 
 Usage:
-  python finetune/prepare_dataset.py --inputs output/newsletter.md --out dataset/newsletter.jsonl
+  python3 -m finetune.prepare_dataset \
+      --inputs output/newsletter.md \
+      --out finetune/dataset/newsletter.jsonl
 
 You can supply multiple input markdown files.
 """
@@ -21,14 +23,14 @@ You can supply multiple input markdown files.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
-import json
 from typing import List
 
 
 def parse_newsletter_md(path: Path) -> List[dict]:
-    """Parse a newsletter markdown file into training examples.
+    """Parse a newsletter Markdown file into SFT training examples.
 
     Expect each item in the newsletter to start with a level-2 header like:
       ## 1. Title of the article
@@ -40,12 +42,12 @@ def parse_newsletter_md(path: Path) -> List[dict]:
     """
     text = path.read_text(encoding="utf-8")
 
-    # Split into items using '## ' headings
+    # Split only on the numbered article headings emitted by the generator.
     parts = re.split(r"\n## \d+\. ", text)
     examples = []
-    # first part is the doc header
+    # The first part is the document header.
     for part in parts[1:]:
-        # the first line of part is the title
+        # The first line of each part is the article title.
         lines = part.strip().splitlines()
         if not lines:
             continue
@@ -55,18 +57,20 @@ def parse_newsletter_md(path: Path) -> List[dict]:
         # starts with '### Article Summary' — everything from there until
         # the '---' separator (or end of part) is considered the model output.
         joined = "\n".join(lines[1:])
-        m = re.search(r"(### Article Summary[\s\S]*?)(?:\n---|$)", joined)
-        if not m:
-            # fallback: use everything after metadata lines
+        output_match = re.search(
+            r"(### Article Summary[\s\S]*?)(?:\n---|$)", joined
+        )
+        if not output_match:
+            # Preserve the original fallback for older newsletter formats.
             model_out = joined.strip()
         else:
-            model_out = m.group(1).strip()
+            model_out = output_match.group(1).strip()
 
-        # Extract a short body excerpt from the 'Body (from RSS):' line if present
+        # Older outputs may contain an RSS body; current outputs leave this blank.
         body_match = re.search(r"Body \(from RSS\):\n([\s\S]*?)(?:\n\n|$)", part)
         body_excerpt = body_match.group(1).strip() if body_match else ""
 
-        # Build the input prompt similar to what production uses
+        # Reconstruct the simplified prompt expected by the training scripts.
         prompt = (
             f"Title: {title}\n"
             f"Body: {body_excerpt}\n"
@@ -79,23 +83,31 @@ def parse_newsletter_md(path: Path) -> List[dict]:
     return examples
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--inputs", nargs="+", required=True, help="Input newsletter markdown files")
-    p.add_argument("--out", required=True, help="Output JSONL path")
-    args = p.parse_args()
+def main() -> None:
+    """Convert one or more generated newsletters into a JSONL dataset."""
+    parser = argparse.ArgumentParser(
+        description="Prepare newsletter Markdown for supervised fine-tuning."
+    )
+    parser.add_argument(
+        "--inputs",
+        nargs="+",
+        required=True,
+        help="Input newsletter Markdown files",
+    )
+    parser.add_argument("--out", required=True, help="Output JSONL path")
+    args = parser.parse_args()
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     all_examples = []
-    for ip in args.inputs:
-        examples = parse_newsletter_md(Path(ip))
+    for input_path in args.inputs:
+        examples = parse_newsletter_md(Path(input_path))
         all_examples.extend(examples)
 
-    with open(out_path, "w", encoding="utf-8") as f:
-        for ex in all_examples:
-            f.write(json.dumps(ex, ensure_ascii=False) + "\n")
+    with open(out_path, "w", encoding="utf-8") as output_file:
+        for example in all_examples:
+            output_file.write(json.dumps(example, ensure_ascii=False) + "\n")
 
     print(f"Wrote {len(all_examples)} examples to {out_path}")
 

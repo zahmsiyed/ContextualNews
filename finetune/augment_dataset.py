@@ -6,7 +6,10 @@ two-section Markdown format). Augmented examples are written to a new JSONL
 file (original examples are always included).
 
 Usage:
-  python finetune/augment_dataset.py --in finetune/dataset/newsletter.jsonl --out finetune/dataset/newsletter.aug.jsonl --n 3
+  python3 -m finetune.augment_dataset \
+      --in finetune/dataset/newsletter.jsonl \
+      --out finetune/dataset/newsletter.aug.jsonl \
+      --n 3
 
 Note: This will call the LLM and incur API usage. The script uses the same
 LLM configuration as `main.py` via `config.yaml`.
@@ -25,88 +28,108 @@ from llm_client import LLMClient, LLMConfig
 
 
 def load_config(path: str = "config.yaml") -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    """Load the project's YAML configuration from ``path``."""
+    with open(path, "r", encoding="utf-8") as config_file:
+        return yaml.safe_load(config_file)
 
 
 def load_jsonl(path: Path) -> List[dict]:
-    out = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
+    """Load non-empty JSONL records from ``path``."""
+    examples = []
+    with open(path, "r", encoding="utf-8") as data_file:
+        for line in data_file:
             if line.strip():
-                out.append(json.loads(line))
-    return out
+                examples.append(json.loads(line))
+    return examples
 
 
-def save_jsonl(path: Path, examples: List[dict]):
+def save_jsonl(path: Path, examples: List[dict]) -> None:
+    """Write examples as UTF-8 JSONL, creating parent directories."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for ex in examples:
-            f.write(json.dumps(ex, ensure_ascii=False) + "\n")
+    with open(path, "w", encoding="utf-8") as data_file:
+        for example in examples:
+            data_file.write(json.dumps(example, ensure_ascii=False) + "\n")
 
 
 def make_paraphrase_prompt(original_input: str, original_output: str) -> str:
+    """Build the editing prompt used for each augmented response."""
     return (
         "You are a careful editor. Given an article prompt and its ideal newsletter "
-        "item (with two sections: '### Article Summary' and '### Augmented Historical Context'), "
-        "produce a paraphrased version of the newsletter item that preserves meaning and facts, "
+        "item (with two sections: '### Article Summary' and '### Augmented "
+        "Historical Context'), produce a paraphrased version of the newsletter "
+        "item that preserves meaning and facts, "
         "keeps the same two-section Markdown structure, and is roughly the same length. "
         "Return only the paraphrased newsletter item, nothing else.\n\n"
-        f"PROMPT:\n{original_input}\n\nORIGINAL_ITEM:\n{original_output}\n\nPARAPHRASED_ITEM:\n"
+        f"PROMPT:\n{original_input}\n\nORIGINAL_ITEM:\n{original_output}\n\n"
+        "PARAPHRASED_ITEM:\n"
     )
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--in", dest="in_path", required=True)
-    p.add_argument("--out", dest="out_path", required=True)
-    p.add_argument("--n", type=int, default=2, help="Paraphrases per example")
-    args = p.parse_args()
+def main() -> None:
+    """Create original-plus-paraphrase examples using the configured LLM."""
+    parser = argparse.ArgumentParser(
+        description="Augment a newsletter JSONL dataset with LLM paraphrases."
+    )
+    parser.add_argument("--in", dest="in_path", required=True)
+    parser.add_argument("--out", dest="out_path", required=True)
+    parser.add_argument("--n", type=int, default=2, help="Paraphrases per example")
+    args = parser.parse_args()
 
     in_path = Path(args.in_path)
     out_path = Path(args.out_path)
 
-    cfg = load_config()
-    provider = cfg["llm"].get("provider", "openai").lower()
+    config = load_config()
+    provider = config["llm"].get("provider", "openai").lower()
     if provider == "openai":
-        model_name = cfg["llm"].get("openai_model") or cfg["llm"].get("model")
+        model_name = config["llm"].get("openai_model") or config["llm"].get("model")
         if not model_name:
             raise KeyError("No OpenAI model configured. Set llm.openai_model in config.yaml.")
         model_path = None
     elif provider == "llama":
-        model_name = cfg["llm"].get("llama_model_path") or cfg["llm"].get("model")
-        model_path = cfg["llm"].get("llama_model_path")
+        model_name = config["llm"].get("llama_model_path") or config["llm"].get(
+            "model"
+        )
+        model_path = config["llm"].get("llama_model_path")
         if not model_name:
-            raise KeyError("No llama.cpp model configured. Set llm.llama_model_path in config.yaml.")
+            raise KeyError(
+                "No llama.cpp model configured. "
+                "Set llm.llama_model_path in config.yaml."
+            )
     else:
         raise ValueError(f"Unsupported provider: {provider}. Use 'openai' or 'llama'.")
 
-    llm_cfg = LLMConfig(
+    llm_config = LLMConfig(
         provider=provider,
         model=model_name,
         model_path=model_path,
-        temperature=cfg["llm"].get("temperature", 0.3),
-        max_tokens=cfg["llm"].get("max_tokens", 600),
+        temperature=config["llm"].get("temperature", 0.3),
+        max_tokens=config["llm"].get("max_tokens", 600),
     )
-    llm = LLMClient(llm_cfg)
+    llm = LLMClient(llm_config)
 
     examples = load_jsonl(in_path)
 
     augmented = []
-    for ex in examples:
-        augmented.append(ex)  # keep original
+    for example in examples:
+        # Always retain the source example before its generated variants.
+        augmented.append(example)
         paraphrases = []
-        for i in range(args.n):
-            prompt = make_paraphrase_prompt(ex.get("input"), ex.get("output"))
+        for _ in range(args.n):
+            prompt = make_paraphrase_prompt(
+                example.get("input"), example.get("output")
+            )
             try:
-                paraphr = llm.generate(prompt)
-            except Exception as e:
-                print(f"LLM call failed: {e}")
-                paraphr = ex.get("output")
-            paraphrases.append(paraphr)
+                paraphrase = llm.generate(prompt)
+            except Exception as exc:
+                print(f"LLM call failed: {exc}")
+                # Preserve cardinality by falling back to the original output.
+                paraphrase = example.get("output")
+            paraphrases.append(paraphrase)
 
-        for p_text in paraphrases:
-            augmented.append({"input": ex.get("input"), "output": p_text})
+        for paraphrase in paraphrases:
+            augmented.append(
+                {"input": example.get("input"), "output": paraphrase}
+            )
 
     save_jsonl(out_path, augmented)
     print(f"Wrote {len(augmented)} examples to {out_path}")

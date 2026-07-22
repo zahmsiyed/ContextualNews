@@ -7,7 +7,9 @@ llm:
   max_tokens: 600
 
 llm_wiki:
-  # Use local llama for Wikipedia query generation
+  # The committed setup uses a local GGUF model for article summarization and
+  # Wikipedia query generation.
+  # See README.md for the OpenAI-only alternative and local model setup.
   provider: "llama"
   llama_model_path: "models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
   temperature: 0.2
@@ -26,5 +28,5 @@ rss_sources:
 
 retrieval:
   num_articles: 15         # max articles to pull from feeds total
-  num_top_articles: 5     # how many to include in the final newsletter
-  num_wiki_passages: 3    # how many Wikipedia snippets per article
+  num_top_articles: 5     # CLI count; API requests provide their own value
+  num_wiki_passages: 3    # CLI count; API requests provide their own value

@@ -1,0 +1,14 @@
+# Optional dependencies for the experimental fine-tuning and evaluation tools.
+-r requirements.txt
+
+accelerate
+bert-score
+datasets
+matplotlib
+peft
+safetensors
+textstat
+tqdm
+transformers
+
+# Install bitsandbytes separately if your CUDA environment supports it.

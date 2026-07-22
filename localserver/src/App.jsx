@@ -1,7 +1,24 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
-const PRESETS = [
+import "./App.css";
+
+const DEFAULT_API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+).replace(/\/$/, "");
+
+const CUSTOM_PRESET_ID = "custom";
+const STORAGE_KEYS = {
+  interestProfile: "interestProfile",
+  presetId: "interestPresetId",
+};
+const GENERATION_OPTIONS = {
+  numTopArticles: 5,
+  numWikiPassages: 3,
+};
+
+const INTEREST_PRESETS = [
   {
     id: "geo",
     label: "Geopolitics & Conflict",
@@ -25,198 +42,196 @@ const PRESETS = [
 ];
 
 export default function App() {
-  const [interest, setInterest] = useState("");
-  const [selectedPresetId, setSelectedPresetId] = useState("custom");
-  const [resultMarkdown, setResultMarkdown] = useState("");
+  const [interestProfile, setInterestProfile] = useState("");
+  const [selectedPresetId, setSelectedPresetId] = useState(CUSTOM_PRESET_ID);
+  const [generatedMarkdown, setGeneratedMarkdown] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
-  const [genError, setGenError] = useState("");
+  const [generationError, setGenerationError] = useState("");
 
   useEffect(() => {
-    const saved = localStorage.getItem("interestProfile");
-    if (saved) setInterest(saved);
+    // Restore the reader's last saved profile without sending it anywhere.
+    const savedInterestProfile = localStorage.getItem(
+      STORAGE_KEYS.interestProfile,
+    );
+    if (savedInterestProfile) {
+      setInterestProfile(savedInterestProfile);
+    }
 
-    const savedPreset = localStorage.getItem("interestPresetId");
-    if (savedPreset) setSelectedPresetId(savedPreset);
+    const savedPresetId = localStorage.getItem(STORAGE_KEYS.presetId);
+    if (savedPresetId) {
+      setSelectedPresetId(savedPresetId);
+    }
   }, []);
 
-  function choosePreset(preset) {
+  function selectPreset(preset) {
     setSelectedPresetId(preset.id);
-    setInterest(preset.text);
+    setInterestProfile(preset.text);
   }
 
-  function saveInterest() {
-    localStorage.setItem("interestProfile", interest.trim());
-    localStorage.setItem("interestPresetId", selectedPresetId);
+  function selectCustomProfile() {
+    setSelectedPresetId(CUSTOM_PRESET_ID);
+    setInterestProfile("");
+  }
+
+  function updateInterestProfile(event) {
+    setInterestProfile(event.target.value);
+    setSelectedPresetId(CUSTOM_PRESET_ID);
+  }
+
+  function saveInterestProfile() {
+    localStorage.setItem(
+      STORAGE_KEYS.interestProfile,
+      interestProfile.trim(),
+    );
+    localStorage.setItem(STORAGE_KEYS.presetId, selectedPresetId);
     alert("Saved");
   }
 
-  async function generateBrief(overrideInterest) {
-    const overrideText = typeof overrideInterest === "string" ? overrideInterest : "";
-    const interestProfile = (
+  async function generateBrief(interestOverride) {
+    const overrideText =
+      typeof interestOverride === "string" ? interestOverride : "";
+    const requestedInterestProfile = (
       overrideText ||
-      interest ||
-      localStorage.getItem("interestProfile") ||
+      interestProfile ||
+      localStorage.getItem(STORAGE_KEYS.interestProfile) ||
       ""
     ).trim();
-    if (!interestProfile) return;
+
+    if (!requestedInterestProfile) {
+      return;
+    }
 
     setIsGenerating(true);
-    setGenError("");
+    setGenerationError("");
 
     try {
-      const resp = await fetch("http://localhost:8000/generate", {
+      // Keep this payload aligned with the FastAPI GenerateRequest model.
+      const response = await fetch(`${API_BASE_URL}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          interest_profile: interestProfile,
-          num_top_articles: 5,
-          num_wiki_passages: 3,
+          interest_profile: requestedInterestProfile,
+          num_top_articles: GENERATION_OPTIONS.numTopArticles,
+          num_wiki_passages: GENERATION_OPTIONS.numWikiPassages,
         }),
       });
 
-      if (!resp.ok) {
-        const text = await resp.text();
-        throw new Error(`Backend error (${resp.status}): ${text}`);
+      if (!response.ok) {
+        const responseText = await response.text();
+        throw new Error(
+          `Backend error (${response.status}): ${responseText}`,
+        );
       }
 
-      const data = await resp.json();
-      setResultMarkdown(data?.markdown || "");
-    } catch (e) {
-      setResultMarkdown("");
-      setGenError(e instanceof Error ? e.message : String(e));
+      const responseBody = await response.json();
+      setGeneratedMarkdown(responseBody?.markdown || "");
+    } catch (error) {
+      setGeneratedMarkdown("");
+      setGenerationError(
+        error instanceof Error ? error.message : String(error),
+      );
     } finally {
       setIsGenerating(false);
     }
   }
 
-  return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        justifyContent: "center",
-        fontFamily: "system-ui",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 720,
-          padding: 24,
-        }}
-      >
-        <h1>Contextual News</h1>
+  const hasInterestProfile = Boolean(interestProfile.trim());
+  const generationStatus = isGenerating
+    ? "Generating newsletter."
+    : generatedMarkdown
+      ? "Newsletter generated."
+      : "";
 
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>Quick picks</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {PRESETS.map((p) => (
+  return (
+    <main className="app-shell" aria-busy={isGenerating}>
+      <div className="app-content">
+        <h1 className="app-title">Contextual News</h1>
+
+        <section
+          className="preset-section"
+          aria-labelledby="quick-picks-heading"
+        >
+          <h2 id="quick-picks-heading" className="section-label">
+            Quick picks
+          </h2>
+          <div className="preset-list">
+            {INTEREST_PRESETS.map((preset) => (
               <button
-                key={p.id}
-                onClick={() => choosePreset(p)}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 999,
-                  border: "1px solid #111",
-                  background: selectedPresetId === p.id ? "#fff" : "#111",
-                  color: selectedPresetId === p.id ? "#111" : "#fff",
-                  cursor: "pointer",
-                }}
+                key={preset.id}
+                type="button"
+                className="preset-button"
+                aria-pressed={selectedPresetId === preset.id}
+                onClick={() => selectPreset(preset)}
               >
-                {p.label}
+                {preset.label}
               </button>
             ))}
 
             <button
-              onClick={() => {
-                setSelectedPresetId("custom");
-                setInterest("");
-              }}
-              style={{
-                padding: "8px 10px",
-                borderRadius: 999,
-                border: "1px solid #111",
-                background: selectedPresetId === "custom" ? "#fff" : "#111",
-                color: selectedPresetId === "custom" ? "#111" : "#fff",
-                cursor: "pointer",
-              }}
+              type="button"
+              className="preset-button"
+              aria-pressed={selectedPresetId === CUSTOM_PRESET_ID}
+              onClick={selectCustomProfile}
             >
               Custom
             </button>
           </div>
-        </div>
+        </section>
 
-        <label
-          htmlFor="interest"
-          style={{ display: "block", fontWeight: 600, marginBottom: 8 }}
-        >
-          Interest Profile
-        </label>
-        <textarea
-          id="interest"
-          value={interest}
-          onChange={(e) => {
-            setInterest(e.target.value);
-            setSelectedPresetId("custom");
-          }}
-          rows={8}
-          placeholder="Describe what you want to understand…"
-          style={{
-            width: "100%",
-            padding: 12,
-            fontSize: 15,
-            lineHeight: 1.5,
-            borderRadius: 8,
-            border: "1px solid #ccc",
-          }}
-        />
-
-        <div style={{ marginTop: 14, display: "flex", gap: 10 }}>
-          <button
-            onClick={saveInterest}
-            disabled={!interest.trim()}
-            style={{
-              padding: "10px 16px",
-              borderRadius: 8,
-              border: "none",
-              background: "#111",
-              color: "#fff",
-              cursor: "pointer",
-              opacity: interest.trim() ? 1 : 0.5,
-            }}
+        <section aria-labelledby="interest-profile-label">
+          <label
+            id="interest-profile-label"
+            className="interest-label"
+            htmlFor="interest"
           >
-            Save
-          </button>
+            Interest Profile
+          </label>
+          <textarea
+            id="interest"
+            className="interest-input"
+            value={interestProfile}
+            onChange={updateInterestProfile}
+            rows={8}
+            placeholder="Describe what you want to understand…"
+          />
 
-          <button
-            onClick={() => generateBrief()}
-            disabled={!interest.trim() || isGenerating}
-            style={{
-              padding: "10px 16px",
-              borderRadius: 8,
-              border: "1px solid #111",
-              background: "#fff",
-              color: "#111",
-              cursor: "pointer",
-              opacity: !interest.trim() || isGenerating ? 0.5 : 1,
-            }}
-          >
-            {isGenerating ? "Generating…" : "Generate"}
-          </button>
-        </div>
+          <div className="action-list">
+            <button
+              type="button"
+              className="action-button action-button--primary"
+              onClick={saveInterestProfile}
+              disabled={!hasInterestProfile}
+            >
+              Save
+            </button>
 
-        {genError ? (
-          <div style={{ marginTop: 14, color: "#b00020" }}>
-            {genError}
+            <button
+              type="button"
+              className="action-button action-button--secondary"
+              onClick={() => generateBrief()}
+              disabled={!hasInterestProfile || isGenerating}
+            >
+              {isGenerating ? "Generating…" : "Generate"}
+            </button>
           </div>
+        </section>
+
+        {generationError ? (
+          <p className="generation-error" role="alert">
+            {generationError}
+          </p>
         ) : null}
 
-        {resultMarkdown ? (
-          <div style={{ marginTop: 28, paddingTop: 16, borderTop: "1px solid #eee" }}>
-            <ReactMarkdown>{resultMarkdown}</ReactMarkdown>
-          </div>
+        <p className="visually-hidden" aria-live="polite">
+          {generationStatus}
+        </p>
+
+        {generatedMarkdown ? (
+          <article className="newsletter" aria-label="Generated newsletter">
+            <ReactMarkdown>{generatedMarkdown}</ReactMarkdown>
+          </article>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }

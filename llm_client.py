@@ -1,10 +1,13 @@
+"""Provider-neutral text generation for OpenAI and local llama.cpp models."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
-from typing import Optional, List, Dict, Any
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
 
 from openai import OpenAI
+
 try:
     from llama_cpp import Llama
 except ImportError:
@@ -13,40 +16,43 @@ except ImportError:
 
 @dataclass
 class LLMConfig:
+    """Settings shared by the supported LLM providers."""
+
     provider: str
-    model: str  # OpenAI model name or llama.cpp model path
+    model: str
     temperature: float = 0.3
     max_tokens: int = 600
-    model_path: Optional[str] = None  # Explicit llama.cpp model path
+    model_path: Optional[str] = None
 
 
 class LLMClient:
-    """
-    Thin wrapper around OpenAI Chat Completions or local llama.cpp.
-    """
+    """Thin wrapper around OpenAI Chat Completions and local llama.cpp."""
 
-    def __init__(self, cfg: LLMConfig):
+    def __init__(self, cfg: LLMConfig) -> None:
         self.cfg = cfg
         provider = cfg.provider.lower()
 
         if provider == "openai":
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
+            if not os.getenv("OPENAI_API_KEY"):
                 raise RuntimeError(
                     "OPENAI_API_KEY environment variable is not set."
                 )
-            # The OpenAI() client will read OPENAI_API_KEY from the environment.
+            # OpenAI reads the validated key from the environment itself.
             self.client = OpenAI()
             self.llama = None
         elif provider == "llama":
             if Llama is None:
                 raise ImportError(
-                    "llama-cpp-python is not installed. Run `pip install llama-cpp-python`."
+                    "llama-cpp-python is not installed. "
+                    "Run `pip install -r requirements-local.txt`."
                 )
             model_path = cfg.model_path or cfg.model
             if not model_path:
-                raise ValueError("For provider 'llama', set LLMConfig.model or model_path to the GGUF file.")
-            # keep context modest to avoid excessive VRAM/CPU usage by default
+                raise ValueError(
+                    "For provider 'llama', set LLMConfig.model or model_path "
+                    "to the GGUF file."
+                )
+            # Keep the local context modest to limit default memory usage.
             self.llama = Llama(
                 model_path=model_path,
                 n_ctx=4096,
@@ -57,6 +63,8 @@ class LLMClient:
             raise ValueError(f"Unknown provider: {cfg.provider!r}")
 
     def generate(self, prompt: str, system_prompt: Optional[str] = None) -> str:
+        """Generate text with the configured provider."""
+
         provider = self.cfg.provider.lower()
 
         messages: List[Dict[str, Any]] = []
@@ -65,21 +73,22 @@ class LLMClient:
         messages.append({"role": "user", "content": prompt})
 
         if provider == "openai":
-            resp = self.client.chat.completions.create(
+            response = self.client.chat.completions.create(
                 model=self.cfg.model,
                 messages=messages,
                 temperature=self.cfg.temperature,
                 max_tokens=self.cfg.max_tokens,
             )
-            return resp.choices[0].message.content.strip()
-        else:  # llama
-            result = self.llama.create_chat_completion(
-                messages=messages,
-                temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_tokens,
-            )
-            # llama.cpp returns a dict with choices similar to OpenAI
-            try:
-                return result["choices"][0]["message"]["content"].strip()
-            except Exception:
-                return str(result)
+            return response.choices[0].message.content.strip()
+
+        # Initialization has already limited non-OpenAI providers to llama.cpp.
+        result = self.llama.create_chat_completion(
+            messages=messages,
+            temperature=self.cfg.temperature,
+            max_tokens=self.cfg.max_tokens,
+        )
+        try:
+            return result["choices"][0]["message"]["content"].strip()
+        except Exception:
+            # Preserve the raw provider response when its shape is unexpected.
+            return str(result)

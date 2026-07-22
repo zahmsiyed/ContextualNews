@@ -1,0 +1,37 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# JavaScript
+localserver/node_modules/
+localserver/dist/
+.playwright-cli/
+*.log
+
+# Future local model files and generated training runs
+models/
+*.gguf
+finetune/models/
+finetune/dataset/*.aug.jsonl
+finetune/dataset/aug_cache.json
+distilled_model_output/
+
+# Runtime caches and generated newsletters
+cache/*.json
+output/newsletter*.md
+!output/newsletter.md
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
